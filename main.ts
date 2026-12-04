@@ -1,1076 +1,180 @@
-import{existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync}from"node:fs";
-import{join}from"node:path";const b_=Int32Array,b$=Uint8Array,b0=Float64Array,b1=Math.floor,b2=Math.max,b3=Math.min,b4=Math.log,b5=Math.exp,b6=Math.imul,b7=Math.log1p,b8=Number.parseInt;
-const D=0;
-const W=1;
-const B=2;
-const I=-1e30;
-const a1=500000000;
-function bj(bM){
-const al=(bM||"").trim();
-if(al===""||al==="0")return new b_(0);
-const ag=[];
-for(const M of al.split(/\s+/)){
-const av=b8(M,10);
-if(av>0)ag.push(av);
-}
-return b_.from(ag);
-}
-function bT(bY){
-const ao=bY.split(/\r?\n/);
-let e=0;
-while(e<ao.length&&ao[e].trim()==="")e++;
-const be=ao[e++].trim().split(/\s+/);
-const Wd=b8(be[0],10);
-const ah=b8(be[1],10);
-const rowClues=new Array(ah);
-for(let g=0;g<ah;g++)rowClues[g]=bj(ao[e++]||"");
-const colClues=new Array(Wd);
-for(let l=0;l<Wd;l++)colClues[l]=bj(ao[e++]||"");
-return{W:Wd,H:ah,rowClues,colClues};
-}
-function aJ(Wd,ah,rowClues,colClues,grid){
-for(let g=0;g<ah;g++){
-const clue=rowClues[g];
-let m=0,A=0;
-const Z=g*Wd;
-for(let l=0;l<Wd;l++){
-const cell=grid[Z+l];
-if(cell===B)A++;
-else if(cell===W){
-if(A>0){
-if(m>=clue.length||clue[m]!==A)return false;
-m++;A=0;
-}
-}else return false;
-}
-if(A>0){
-if(m>=clue.length||clue[m]!==A)return false;
-m++;
-}
-if(m!==clue.length)return false;
-}
-for(let l=0;l<Wd;l++){
-const clue=colClues[l];
-let m=0,A=0;
-for(let g=0;g<ah;g++){
-const cell=grid[g*Wd+l];
-if(cell===B)A++;
-else if(cell===W){
-if(A>0){
-if(m>=clue.length||clue[m]!==A)return false;
-m++;A=0;
-}
-}else return false;
-}
-if(A>0){
-if(m>=clue.length||clue[m]!==A)return false;
-m++;
-}
-if(m!==clue.length)return false;
-}
-return true;
-}
-function aY(E,n){
-if(E<=I*0.5)return n;
-if(n<=I*0.5)return E;
-return E>n?E+b7(b5(n-E)):n+b7(b5(E-n));
-}
-function bR(E,n){
-let V=(b6(E^0x9e3779b9,0x85ebca6b)^b6(n^0xc2b2ae35,0x27d4eb2d))|0;
-V^=V>>>15;
-V=b6(V,0x2c1b3c6d);
-V^=V>>>12;
-return V>>>0;
-}
-class bB{
-constructor(puzzle,workBudget){
-this.W=puzzle.W;
-this.H=puzzle.H;
-this.N=this.W*this.H;
-this.rowClues=puzzle.rowClues;
-this.colClues=puzzle.colClues;
-this.nLines=this.H+this.W;
-this.workBudget=workBudget;
-this.workUsed=0;
-this.budgetHit=false;
-this.clue=new Array(this.nLines);
-this.len=new b_(this.nLines);
-this.slack=new b_(this.nLines);
-this.minEnd=new Array(this.nLines);
-this.totBlack=new b_(this.nLines);
-this.weight=new b_(this.nLines);
-this.weight.fill(1);
-const ac=b2(this.W,this.H);
-let aA=1;
-for(let e=0;e<this.nLines;e++){
-const ab=e<this.H;
-const C=ab?puzzle.rowClues[e]:puzzle.colClues[e-this.H];
-const w=ab?this.W:this.H;
-const z=C.length;
-this.clue[e]=C;
-this.len[e]=w;
-const af=new b_(z+1);
-let aL=0,bx=0;
-for(let n=0;n<z;n++){
-af[n]=aL;
-aL+=C[n]+1;
-bx+=C[n];
-}
-af[z]=aL;
-this.minEnd[e]=af;
-this.totBlack[e]=bx;
-const F=w+1-aL;
-this.slack[e]=F;
-if(F>=0){
-const bb=(z+1)*(F+1);
-if(bb>aA)aA=bb;
-}
-}
-this.st=new b$(ac+1);
-this.prefW=new b_(ac+2);
-this.canW=new b$(ac+1);
-this.diffB=new b_(ac+2);
-this.fwd=new b$(aA);
-this.bwd=new b$(aA);
-this.bpFwd=new b0(aA);
-this.bpBwd=new b0(aA);
-this.logW=new b0(ac+2);
-this.logB=new b0(ac+2);
-this.prefLogB=new b0(ac+2);
-this.prefForcedW=new b_(ac+2);
-this.pWhite=new b0(ac+1);
-this.pIn=new b0(ac);
-this.pOut=new b0(ac);
-this.msgR=new b0(this.N);
-this.msgC=new b0(this.N);
-this.cand=new b$(this.N);
-this.inQ=new b$(this.nLines);
-this.queue=new b_(this.nLines+4);
-this.qHead=0;
-this.qTail=0;
-this.best=new b$(this.N);
-this.best.fill(D);
-this.bestDecided=-1;
-this.solved=null;
-this.gB=new b$(this.N);
-this.gW=new b$(this.N);
-this.mB=new b_(this.nLines*2);
-this.mW=new b_(this.nLines*2);
-this.candCell=new b_(this.N);
-this.candScore=new b_(this.N);
-this.rowScore=new b_(this.H);
-this.colScore=new b_(this.W);
-this.conflicts=0;
-this.restartLimit=0;
-this.restarted=false;
-}
-enqueue(q){
-if(this.inQ[q])return;
-this.inQ[q]=1;
-this.queue[this.qTail]=q;
-this.qTail=(this.qTail+1)%this.queue.length;
-}
-dequeue(){
-const q=this.queue[this.qHead];
-this.inQ[q]=0;
-this.qHead=(this.qHead+1)%this.queue.length;
-return q;
-}
-clearQueue(){
-let e=this.qHead;
-while(e!==this.qTail){
-this.inQ[this.queue[e]]=0;
-e=(e+1)%this.queue.length;
-}
-this.qHead=this.qTail=0;
-}
-lineCost(q,aq){
-const ap=aq[q];
-if(ap===0)return-1000000;
-return ap*4+this.slack[q]*2+this.clue[q].length;
-}
-solveLine(q,grid,f){
-const H=this.H,Wd=this.W,G=this.nLines;
-const ab=q<H;
-const w=ab?Wd:H;
-const C=this.clue[q];
-const z=C.length;
-const F=this.slack[q];
-if(F<0)return-1;
-const aq=f[q];
-const aO=f[G+q];
-const X=this.totBlack[q];
-if(aO>X||aO+aq<X)return-1;
-const st=this.st;
-if(ab){
-const Z=q*Wd;
-for(let e=0;e<w;e++)st[e]=grid[Z+e];
-}else{
-const l=q-H;
-for(let e=0;e<w;e++)st[e]=grid[e*Wd+l];
-}
-if(z===0||aO===X){
-this.workUsed+=w;
-let R=0;
-for(let e=0;e<w;e++){
-if(st[e]===D){st[e]=W;R++}
-else if(z===0&&st[e]===B)return-1;
-}
-if(z>0){
-let n=0,A=0;
-for(let e=0;e<w;e++){
-if(st[e]===B)A++;
-else if(A>0){
-if(n>=z||C[n]!==A)return-1;
-n++;A=0;
-}
-}
-if(A>0){
-if(n>=z||C[n]!==A)return-1;
-n++;
-}
-if(n!==z)return-1;
-}
-if(R>0&&!this.commitLine(q,ab,w,st,grid,f))return-1;
-return R;
-}
-if(aO+aq===X){
-this.workUsed+=w;
-let R=0;
-for(let e=0;e<w;e++){
-if(st[e]===D){st[e]=B;R++}
-}
-let n=0,A=0;
-for(let e=0;e<w;e++){
-if(st[e]===B)A++;
-else if(A>0){
-if(n>=z||C[n]!==A)return-1;
-n++;A=0;
-}
-}
-if(A>0){
-if(n>=z||C[n]!==A)return-1;
-n++;
-}
-if(n!==z)return-1;
-if(R>0&&!this.commitLine(q,ab,w,st,grid,f))return-1;
-return R;
-}
-if(F===0){
-this.workUsed+=w;
-let ak=0,R=0;
-for(let n=0;n<z;n++){
-const len=C[n];
-for(let al=0;al<len;al++,ak++){
-if(st[ak]===W)return-1;
-if(st[ak]===D){st[ak]=B;R++}
-}
-if(ak<w){
-if(st[ak]===B)return-1;
-if(st[ak]===D){st[ak]=W;R++}
-ak++;
-}
-}
-if(R>0&&!this.commitLine(q,ab,w,st,grid,f))return-1;
-return R;
-}
-st[w]=W;
-const prefW=this.prefW;
-prefW[0]=0;
-for(let e=0;e<=w;e++)prefW[e+1]=prefW[e]+(st[e]===W?1:0);
-const T=F+1;
-const ay=(z+1)*T;
-this.workUsed+=ay;
-const af=this.minEnd[q];
-const fwd=this.fwd;
-fwd[0]=1;
-for(let h=1;h<=F;h++)fwd[h]=(fwd[h-1]&&st[h-1]!==B)?1:0;
-for(let m=1;m<=z;m++){
-const len=C[m-1];
-const ai=af[m];
-const O=m*T;
-const ae=O-T;
-let bk=0;
-for(let h=0;h<=F;h++){
-const J=ai+h;
-let aS=0;
-if(st[J-1]!==B){
-if(bk)aS=1;
-else if(fwd[ae+h]){
-const M=J-1-len;
-if(prefW[M+len]===prefW[M])aS=1;
-}
-}
-fwd[O+h]=aS;
-bk=aS;
-}
-}
-if(!fwd[z*T+F])return-1;
-const bwd=this.bwd;
-bwd.fill(0,0,ay);
-bwd[z*T+F]=1;
-const canW=this.canW;
-const diffB=this.diffB;
-canW.fill(0,0,w+1);
-diffB.fill(0,0,w+1);
-for(let m=z;m>=0;m--){
-const O=m*T;
-const ai=af[m];
-const len=m>0?C[m-1]:0;
-const ae=O-T;
-for(let h=F;h>=0;h--){
-if(!bwd[O+h])continue;
-const J=ai+h;
-if(J===0)continue;
-const P=J-1;
-if(st[P]===B)continue;
-if(h>0&&fwd[O+h-1]){
-bwd[O+h-1]=1;
-canW[P]=1;
-}
-if(m>0&&fwd[ae+h]){
-const M=P-len;
-if(prefW[M+len]===prefW[M]){
-bwd[ae+h]=1;
-canW[P]=1;
-diffB[M]++;
-diffB[P]--;
-}
-}
-}
-}
-let R=0,bp=0;
-for(let e=0;e<w;e++){
-bp+=diffB[e];
-const bz=canW[e]!==0,a2=bp>0;
-let aG;
-if(bz&&a2)aG=D;
-else if(bz)aG=W;
-else if(a2)aG=B;
-else return-1;
-if(aG!==st[e]){st[e]=aG;R++}
-}
-if(R>0&&!this.commitLine(q,ab,w,st,grid,f))return-1;
-return R;
-}
-commitLine(q,ab,w,st,grid,f){
-const H=this.H,W=this.W,G=this.nLines;
-const X=this.totBlack;
-if(ab){
-const g=q;
-const Z=g*W;
-for(let l=0;l<w;l++){
-const idx=Z+l;
-const at=st[l];
-if(grid[idx]!==at){
-grid[idx]=at;
-f[g]--;
-const an=H+l;
-f[an]--;
-if(at===B){
-f[G+g]++;
-f[G+an]++;
-}
-if(f[G+an]>X[an]||f[G+an]+f[an]<X[an])return false;
-this.enqueue(an);
-}
-}
-}else{
-const l=q-H;
-for(let g=0;g<w;g++){
-const idx=g*W+l;
-const at=st[g];
-if(grid[idx]!==at){
-grid[idx]=at;
-f[g]--;
-f[q]--;
-if(at===B){
-f[G+g]++;
-f[G+q]++;
-}
-if(f[G+g]>X[g]||f[G+g]+f[g]<X[g])return false;
-this.enqueue(g);
-}
-}
-}
-return true;
-}
-propagate(grid,f){
-let a0=0;
-while(this.qHead!==this.qTail){
-if(this.workUsed>=this.workBudget){
-this.budgetHit=true;
-this.clearQueue();
-return a0;
-}
-const q=this.dequeue();
-const Y=this.solveLine(q,grid,f);
-if(Y<0){
-this.weight[q]++;
-this.clearQueue();
-return-1;
-}
-a0+=Y;
-}
-return a0;
-}
-setCell(cell,val,grid,f){
-const W=this.W,H=this.H,G=this.nLines;
-const g=(cell/W)|0;
-const l=cell-g*W;
-const C=H+l;
-grid[cell]=val;
-f[g]--;
-f[C]--;
-if(val===B){
-f[G+g]++;
-f[G+C]++;
-}
-const X=this.totBlack;
-if(f[G+g]>X[g]||f[G+g]+f[g]<X[g]||
-f[G+C]>X[C]||f[G+C]+f[C]<X[C])return-1;
-this.enqueue(g);
-this.enqueue(C);
-const Y=this.propagate(grid,f);
-return Y<0?-1:Y+1;
-}
-unknowns(f){
-let al=0;
-for(let g=0;g<this.H;g++)al+=f[g];
-return al;
-}
-recordBest(grid,f){
-const a8=this.N-this.unknowns(f);
-if(a8>this.bestDecided){
-this.bestDecided=a8;
-this.best.set(grid);
-}
-}
-lineMarginals(q,pIn,ag){
-const w=this.len[q];
-const C=this.clue[q];
-const z=C.length;
-const F=this.slack[q];
-const st=this.st;
-if(z===0){
-this.workUsed+=w*2;
-for(let e=0;e<w;e++){
-if(st[e]===B)return false;
-ag[e]=0;
-}
-return true;
-}
-const logW=this.logW,logB=this.logB;
-const prefLogB=this.prefLogB,au=this.prefForcedW;
-for(let e=0;e<w;e++){
-const h=st[e];
-if(h===W){logW[e]=0;logB[e]=I}
-else if(h===B){logW[e]=I;logB[e]=0}
-else{
-let M=pIn[e];
-if(M<1e-6)M=1e-6;
-if(M>1-1e-6)M=1-1e-6;
-logB[e]=b4(M);
-logW[e]=b4(1-M);
-}
-}
-logW[w]=0;
-logB[w]=I;
-prefLogB[0]=0;
-au[0]=0;
-for(let e=0;e<=w;e++){
-prefLogB[e+1]=prefLogB[e]+(logB[e]<=I*0.5?0:logB[e]);
-au[e+1]=au[e]+(st[e]===W?1:0);
-}
-const T=F+1;
-const ay=(z+1)*T;
-this.workUsed+=ay*6;
-const af=this.minEnd[q];
-const fwd=this.bpFwd,bwd=this.bpBwd;
-fwd.fill(I,0,ay);
-bwd.fill(I,0,ay);
-fwd[0]=0;
-for(let h=1;h<=F;h++){
-if(fwd[h-1]>I*0.5&&logW[h-1]>I*0.5)fwd[h]=fwd[h-1]+logW[h-1];
-}
-for(let m=1;m<=z;m++){
-const len=C[m-1];
-const ai=af[m];
-const O=m*T,ae=O-T;
-for(let h=0;h<=F;h++){
-const J=ai+h;
-const P=J-1;
-if(logW[P]<=I*0.5)continue;
-let av=I;
-if(h>0&&fwd[O+h-1]>I*0.5)av=fwd[O+h-1]+logW[P];
-if(fwd[ae+h]>I*0.5){
-const M=P-len;
-if(au[P]===au[M]){
-av=aY(av,fwd[ae+h]+(prefLogB[P]-prefLogB[M])+logW[P]);
-}
-}
-fwd[O+h]=av;
-}
-}
-const bg=fwd[z*T+F];
-if(bg<=I*0.5)return false;
-bwd[z*T+F]=0;
-for(let m=z;m>=0;m--){
-const O=m*T;
-const ai=af[m];
-const len=m>0?C[m-1]:0;
-const ae=O-T;
-for(let h=F;h>=0;h--){
-const ax=bwd[O+h];
-if(ax<=I*0.5)continue;
-const J=ai+h;
-if(J===0)continue;
-const P=J-1;
-if(logW[P]<=I*0.5)continue;
-if(h>0&&fwd[O+h-1]>I*0.5){
-bwd[O+h-1]=aY(bwd[O+h-1],ax+logW[P]);
-}
-if(m>0&&fwd[ae+h]>I*0.5){
-const M=P-len;
-if(au[P]===au[M]){
-bwd[ae+h]=aY(bwd[ae+h],ax+(prefLogB[P]-prefLogB[M])+logW[P]);
-}
-}
-}
-}
-const pWhite=this.pWhite;
-pWhite.fill(0,0,w+1);
-for(let m=0;m<=z;m++){
-const O=m*T;
-const ai=af[m];
-for(let h=0;h<=F;h++){
-const J=ai+h;
-if(J===0||J>w)continue;
-const bd=fwd[O+h],ax=bwd[O+h];
-if(bd>I*0.5&&ax>I*0.5)pWhite[J-1]+=b5(bd+ax-bg);
-}
-}
-for(let e=0;e<w;e++){
-let aH=pWhite[e];
-if(aH<0)aH=0;
-if(aH>1)aH=1;
-ag[e]=1-aH;
-}
-return true;
-}
-bpSweep(grid,f,damp,colFirst,aj){
-const Wd=this.W,H=this.H;
-const msgR=this.msgR,msgC=this.msgC;
-const st=this.st,pIn=this.pIn,ag=this.pOut;
-const ba=()=>{
-for(let g=0;g<H;g++){
-if(f[g]===0)continue;
-if(this.workUsed>=aj||this.workUsed>=this.workBudget)return"budget";
-const Z=g*Wd;
-for(let l=0;l<Wd;l++){
-const idx=Z+l;
-const h=grid[idx];
-st[l]=h;
-pIn[l]=h===D?msgC[idx]:h===B?1:0;
-}
-if(!this.lineMarginals(g,pIn,ag))return"contradiction";
-for(let l=0;l<Wd;l++){
-const idx=Z+l;
-if(grid[idx]!==D)continue;
-let post=ag[l];
-if(post<1e-6)post=1e-6;
-if(post>1-1e-6)post=1-1e-6;
-let inc=pIn[l];
-if(inc<1e-6)inc=1e-6;
-if(inc>1-1e-6)inc=1-1e-6;
-const ad=post*(1-inc);
-const den=ad+(1-post)*inc;
-const ext=den>0?ad/den:0.5;
-msgR[idx]=damp*msgR[idx]+(1-damp)*ext;
-}
-}
-return"ok";
-};
-const a9=()=>{
-for(let l=0;l<Wd;l++){
-if(f[H+l]===0)continue;
-if(this.workUsed>=aj||this.workUsed>=this.workBudget)return"budget";
-for(let g=0;g<H;g++){
-const idx=g*Wd+l;
-const h=grid[idx];
-st[g]=h;
-pIn[g]=h===D?msgR[idx]:h===B?1:0;
-}
-if(!this.lineMarginals(H+l,pIn,ag))return"contradiction";
-for(let g=0;g<H;g++){
-const idx=g*Wd+l;
-if(grid[idx]!==D)continue;
-let post=ag[g];
-if(post<1e-6)post=1e-6;
-if(post>1-1e-6)post=1-1e-6;
-let inc=pIn[g];
-if(inc<1e-6)inc=1e-6;
-if(inc>1-1e-6)inc=1-1e-6;
-const ad=post*(1-inc);
-const den=ad+(1-post)*inc;
-const ext=den>0?ad/den:0.5;
-msgC[idx]=damp*msgC[idx]+(1-damp)*ext;
-}
-}
-return"ok";
-};
-const bq=colFirst?a9():ba();
-if(bq!=="ok")return bq;
-const br=colFirst?ba():a9();
-if(br!=="ok")return br;
-for(let e=0;e<this.N;e++){
-if(grid[e]!==D)this.cand[e]=grid[e];
-else{
-const E=msgR[e],n=msgC[e];
-const ad=E*n;
-const den=ad+(1-E)*(1-n);
-this.cand[e]=(den>0?ad/den:0.5)>=0.5?B:W;
-}
-}
-if(aJ(Wd,H,this.rowClues,this.colClues,this.cand)){
-this.solved=this.cand.slice();
-return"solved";
-}
-return"ok";
-}
-belief(e){
-const E=this.msgR[e],n=this.msgC[e];
-const ad=E*n;
-const den=ad+(1-E)*(1-n);
-return den>0?ad/den:0.5;
-}
-tryFreeze(aC,aD,bZ,bG){
-const grid=aC.slice();
-const f=aD.slice();
-const $=[];
-for(let e=0;e<this.N;e++){
-if(grid[e]!==D)continue;
-const conf=Math.abs(this.belief(e)-0.5);
-if(conf>=bZ)$.push({idx:e,conf,val:this.belief(e)>=0.5?B:W});
-}
-if($.length===0)return false;
-$.sort((V,aK)=>aK.conf-V.conf||V.idx-aK.idx);
-for(let e=0;e<$.length;e++){
-const{idx,val}=$[e];
-if(grid[idx]!==D)continue;
-const aW=grid.slice();
-const aZ=f.slice();
-const Y=this.setCell(idx,val,grid,f);
-if(this.budgetHit)return false;
-if(Y<0){
-grid.set(aW);
-f.set(aZ);
-break;
-}
-}
-const aB=this.unknowns(f);
-this.recordBest(grid,f);
-if(aB===0){
-if(aJ(this.W,this.H,this.rowClues,this.colClues,grid)){
-this.solved=grid.slice();
-return true;
-}
-return false;
-}
-if(aB<=bG){
-this.conflicts=0;
-this.restarted=false;
-this.restartLimit=450;
-if(this.dfs(grid.slice(),f.slice(),0,0)&&this.solved)return true;
-}
-return false;
-}
-tryDecimate(aC,aD,am,aj){
-const grid=aC.slice();
-const f=aD.slice();
-this.msgR.fill(0.5);
-this.msgC.fill(0.5);
-for(let aI=0;aI<15;aI++){
-if(this.workUsed>=aj||this.workUsed>=this.workBudget)return false;
-let aB=this.unknowns(f);
-if(aB===0){
-if(aJ(this.W,this.H,this.rowClues,this.colClues,grid)){
-this.solved=grid.slice();
-return true;
-}
-return false;
-}
-const bK=aI===0?am.initIters:am.stepIters;
-let st="ok";
-for(let o=0;o<bK;o++){
-st=this.bpSweep(grid,f,am.damp,am.colFirst,aj);
-if(st!=="ok")break;
-}
+import{existsSync as ex,mkdirSync as mk,readdirSync as rd,readFileSync as rf,writeFileSync as wf}from"node:fs";
+const U=0,W=1,B=2,NG=-1e30,TOT=520000000,IA=Int32Array,UA=Uint8Array,FA=Float64Array;
+const pc=s=>{s=(s||"").trim();if(!s||s==="0")return new IA(0);const o=[];for(const p of s.split(/\s+/)){const v=+p;if(v>0)o.push(v)}return IA.from(o)};
+const pp=t=>{const a=t.split(/\r?\n/);let i=0;while(!a[i].trim())i++;const h=a[i++].trim().split(/\s+/),Wd=+h[0],Ht=+h[1],rc=[],cc=[];for(let r=0;r<Ht;r++)rc.push(pc(a[i++]));for(let c=0;c<Wd;c++)cc.push(pc(a[i++]));return{W:Wd,H:Ht,rc,cc}};
+const la=(a,b)=>a<NG*.5?b:b<NG*.5?a:a>b?a+Math.log1p(Math.exp(b-a)):b+Math.log1p(Math.exp(a-b));
+const mix=(a,b)=>{let x=(Math.imul(a^0x9e3779b9,0x85ebca6b)^Math.imul(b^0xc2b2ae35,0x27d4eb2d))|0;x^=x>>>15;x=Math.imul(x,0x2c1b3c6d);x^=x>>>12;return x>>>0};
+function vf(S,g){const cl=S.clue,cs=S.cells;for(let li=0;li<S.nL;li++){const c=cl[li],L=cs[li];let k=0,rn=0;for(let j=0;j<L.length;j++){const v=g[L[j]];if(v===B)rn++;else if(v===W){if(rn){if(k>=c.length||c[k]!==rn)return false;k++;rn=0}}else return false}if(rn){if(k>=c.length||c[k]!==rn)return false;k++}if(k!==c.length)return false}return true}
+function mkS(P,bg){const Wd=P.W,Ht=P.H,N=Wd*Ht,nL=Ht+Wd,S={W:Wd,H:Ht,N,nL,bg,wu:0,hit:false,cf:0,rl:0,rs:false,sol:null,bd:-1,pg:null,pm:null};
+S.clue=[];S.len=new IA(nL);S.slack=new IA(nL);S.ends=[];S.tot=new IA(nL);S.cells=[];S.wt=new IA(nL).fill(1);
+let mL=Math.max(Wd,Ht),mD=1;
+for(let li=0;li<nL;li++){const rw=li<Ht,cl=rw?P.rc[li]:P.cc[li-Ht],L=rw?Wd:Ht,K=cl.length;S.clue.push(cl);S.len[li]=L;const en=new IA(K+1);let ac=0,sm=0;for(let b=0;b<K;b++){en[b]=ac;ac+=cl[b]+1;sm+=cl[b]}en[K]=ac;S.ends.push(en);S.tot[li]=sm;const sl=L+1-ac;S.slack[li]=sl;if(sl>=0&&K*(sl+1)+sl+1>mD)mD=(K+1)*(sl+1);const cs=new IA(L);if(rw)for(let c=0;c<L;c++)cs[c]=li*Wd+c;else for(let r=0;r<L;r++)cs[r]=r*Wd+li-Ht;S.cells.push(cs)}
+S.cR=new IA(N);S.cC=new IA(N);for(let i=0;i<N;i++){S.cR[i]=(i/Wd)|0;S.cC[i]=i-S.cR[i]*Wd}
+S.st=new UA(mL+1);S.pfW=new IA(mL+2);S.cnW=new UA(mL+1);S.dfB=new IA(mL+2);S.fw=new UA(mD);S.bw=new UA(mD);S.bf=new FA(mD);S.bb=new FA(mD);S.lgW=new FA(mL+2);S.lgB=new FA(mL+2);S.pLB=new FA(mL+2);S.pFW=new IA(mL+2);S.pWh=new FA(mL+1);S.pin=new FA(mL);S.pout=new FA(mL);S.mR=new FA(N);S.mC=new FA(N);S.cand=new UA(N);S.inQ=new UA(nL);S.q=new IA(nL+4);S.qh=0;S.qt=0;S.best=new UA(N);S.gB=new UA(N);S.gW=new UA(N);S.mB=new IA(2*nL);S.mW=new IA(2*nL);S.cc=new IA(N);S.cs2=new IA(N);S.rsc=new IA(Ht);S.csc=new IA(Wd);return S}
+const enq=(S,li)=>{if(!S.inQ[li]){S.inQ[li]=1;S.q[S.qt]=li;S.qt=(S.qt+1)%S.q.length}};
+const deq=S=>{const li=S.q[S.qh];S.inQ[li]=0;S.qh=(S.qh+1)%S.q.length;return li};
+const clQ=S=>{let i=S.qh;while(i!==S.qt){S.inQ[S.q[i]]=0;i=(i+1)%S.q.length}S.qh=S.qt=0};
+const unkN=(S,m)=>{let t=0;for(let r=0;r<S.H;r++)t+=m[r];return t};
+function recB(S,g,m){const d=S.N-unkN(S,m);if(d>S.bd){S.bd=d;S.best.set(g)}}
+function cmt(S,li,st,g,m){const nL=S.nL,cs=S.cells[li],tot=S.tot,H=S.H;for(let i=0;i<cs.length;i++){const idx=cs[i],nv=st[i];if(g[idx]!==nv){g[idx]=nv;const r=S.cR[idx],c2=H+S.cC[idx];m[r]--;m[c2]--;if(nv===B){m[nL+r]++;m[nL+c2]++}const xo=li<H?c2:r;if(m[nL+xo]>tot[xo]||m[nL+xo]+m[xo]<tot[xo])return false;enq(S,xo)}}return true}
+function sl1(S,li,g,m){const nL=S.nL,cl=S.clue[li],K=cl.length,sl=S.slack[li],cs=S.cells[li],L=cs.length;if(sl<0)return -1;const unk=m[li],blk=m[nL+li],tot=S.tot[li];if(blk>tot||blk+unk<tot)return -1;const st=S.st;for(let i=0;i<L;i++)st[i]=g[cs[i]];
+if(blk===tot){S.wu+=L;let ch=0;for(let i=0;i<L;i++){if(st[i]===U){st[i]=W;ch++}else if(K===0&&st[i]===B)return -1}
+if(K>0){let b=0,rn=0;for(let i=0;i<L;i++){if(st[i]===B)rn++;else if(rn){if(b>=K||cl[b]!==rn)return -1;b++;rn=0}}if(rn){if(b>=K||cl[b]!==rn)return -1;b++}if(b!==K)return -1}
+if(ch>0&&!cmt(S,li,st,g,m))return -1;return ch}
+if(blk+unk===tot){S.wu+=L;let ch=0;for(let i=0;i<L;i++)if(st[i]===U){st[i]=B;ch++}
+let b=0,rn=0;for(let i=0;i<L;i++){if(st[i]===B)rn++;else if(rn){if(b>=K||cl[b]!==rn)return -1;b++;rn=0}}if(rn){if(b>=K||cl[b]!==rn)return -1;b++}if(b!==K)return -1;
+if(ch>0&&!cmt(S,li,st,g,m))return -1;return ch}
+if(sl===0){S.wu+=L;let pos=0,ch=0;for(let b=0;b<K;b++){const ln=cl[b];for(let t=0;t<ln;t++,pos++){if(st[pos]===W)return -1;if(st[pos]===U){st[pos]=B;ch++}}if(pos<L){if(st[pos]===B)return -1;if(st[pos]===U){st[pos]=W;ch++}pos++}}
+if(ch>0&&!cmt(S,li,st,g,m))return -1;return ch}
+st[L]=W;const pf=S.pfW;pf[0]=0;for(let i=0;i<=L;i++)pf[i+1]=pf[i]+(st[i]===W?1:0);
+const sd=sl+1,ds=(K+1)*sd;S.wu+=ds;const en=S.ends[li],fw=S.fw;
+fw[0]=1;for(let s=1;s<=sl;s++)fw[s]=fw[s-1]&&st[s-1]!==B?1:0;
+for(let k=1;k<=K;k++){const ln=cl[k-1],be=en[k],ro=k*sd,po=ro-sd;let pv=0;for(let s=0;s<=sl;s++){const j=be+s;let ok=0;if(st[j-1]!==B){if(pv)ok=1;else if(fw[po+s]){const p=j-1-ln;if(pf[p+ln]===pf[p])ok=1}}fw[ro+s]=ok;pv=ok}}
+if(!fw[K*sd+sl])return -1;
+const bw=S.bw;bw.fill(0,0,ds);bw[K*sd+sl]=1;const cn=S.cnW,df=S.dfB;cn.fill(0,0,L+1);df.fill(0,0,L+1);
+for(let k=K;k>=0;k--){const ro=k*sd,be=en[k],ln=k>0?cl[k-1]:0,po=ro-sd;for(let s=sl;s>=0;s--){if(!bw[ro+s])continue;const j=be+s;if(!j)continue;const sep=j-1;if(st[sep]===B)continue;if(s>0&&fw[ro+s-1]){bw[ro+s-1]=1;cn[sep]=1}if(k>0&&fw[po+s]){const p=sep-ln;if(pf[p+ln]===pf[p]){bw[po+s]=1;cn[sep]=1;df[p]++;df[sep]--}}}}
+let ch=0,rb=0;for(let i=0;i<L;i++){rb+=df[i];const wo=cn[i]!==0,bo=rb>0;let ns;if(wo&&bo)ns=U;else if(wo)ns=W;else if(bo)ns=B;else return -1;if(ns!==st[i]){st[i]=ns;ch++}}
+if(ch>0&&!cmt(S,li,st,g,m))return -1;return ch}
+function prop(S,g,m){let t=0;while(S.qh!==S.qt){if(S.wu>=S.bg){S.hit=true;clQ(S);return t}const li=deq(S),r=sl1(S,li,g,m);if(r<0){S.wt[li]++;clQ(S);return -1}t+=r}return t}
+function setC(S,idx,v,g,m){const r=S.cR[idx],c2=S.H+S.cC[idx],nL=S.nL,tot=S.tot;g[idx]=v;m[r]--;m[c2]--;if(v===B){m[nL+r]++;m[nL+c2]++}if(m[nL+r]>tot[r]||m[nL+r]+m[r]<tot[r]||m[nL+c2]>tot[c2]||m[nL+c2]+m[c2]<tot[c2])return -1;enq(S,r);enq(S,c2);const res=prop(S,g,m);return res<0?-1:res+1}
+function lm(S,li,pin,out){const L=S.len[li],cl=S.clue[li],K=cl.length,sl=S.slack[li],st=S.st,lw=S.lgW,lb=S.lgB,plb=S.pLB,pfw=S.pFW;
+for(let i=0;i<L;i++){const s=st[i];if(s===W){lw[i]=0;lb[i]=NG}else if(s===B){lw[i]=NG;lb[i]=0}else{let p=pin[i];p=p<1e-6?1e-6:p>1-1e-6?1-1e-6:p;lb[i]=Math.log(p);lw[i]=Math.log(1-p)}}
+lw[L]=0;lb[L]=NG;plb[0]=0;pfw[0]=0;for(let i=0;i<=L;i++){plb[i+1]=plb[i]+(lb[i]<=NG*.5?0:lb[i]);pfw[i+1]=pfw[i]+(st[i]===W?1:0)}
+const sd=sl+1,ds=(K+1)*sd;S.wu+=ds*6;const en=S.ends[li],bf=S.bf,bb=S.bb;bf.fill(NG,0,ds);bb.fill(NG,0,ds);bf[0]=0;
+for(let s=1;s<=sl;s++)if(bf[s-1]>NG*.5&&lw[s-1]>NG*.5)bf[s]=bf[s-1]+lw[s-1];
+for(let k=1;k<=K;k++){const ln=cl[k-1],be=en[k],ro=k*sd,po=ro-sd;for(let s=0;s<=sl;s++){const j=be+s,sep=j-1;if(lw[sep]<=NG*.5)continue;let v=NG;if(s>0&&bf[ro+s-1]>NG*.5)v=bf[ro+s-1]+lw[sep];if(bf[po+s]>NG*.5){const p=sep-ln;if(pfw[sep]===pfw[p])v=la(v,bf[po+s]+(plb[sep]-plb[p])+lw[sep])}bf[ro+s]=v}}
+const lz=bf[K*sd+sl];if(lz<=NG*.5)return false;bb[K*sd+sl]=0;
+for(let k=K;k>=0;k--){const ro=k*sd,be=en[k],ln=k>0?cl[k-1]:0,po=ro-sd;for(let s=sl;s>=0;s--){const bv=bb[ro+s];if(bv<=NG*.5)continue;const j=be+s;if(!j)continue;const sep=j-1;if(lw[sep]<=NG*.5)continue;if(s>0&&bf[ro+s-1]>NG*.5)bb[ro+s-1]=la(bb[ro+s-1],bv+lw[sep]);if(k>0&&bf[po+s]>NG*.5){const p=sep-ln;if(pfw[sep]===pfw[p])bb[po+s]=la(bb[po+s],bv+(plb[sep]-plb[p])+lw[sep])}}}
+const pw=S.pWh;pw.fill(0,0,L+1);
+for(let k=0;k<=K;k++){const ro=k*sd,be=en[k];for(let s=0;s<=sl;s++){const j=be+s;if(!j||j>L)continue;const fv=bf[ro+s],bv=bb[ro+s];if(fv>NG*.5&&bv>NG*.5)pw[j-1]+=Math.exp(fv+bv-lz)}}
+for(let i=0;i<L;i++){let w=pw[i];w=w<0?0:w>1?1:w;out[i]=1-w}return true}
+const bel=(S,i)=>{const a=S.mR[i],b=S.mC[i],num=a*b,den=num+(1-a)*(1-b);return den>0?num/den:.5};
+function sweep(S,g,m,damp,cf,lim){const H=S.H,Wd=S.W,nL=S.nL,mR=S.mR,mC=S.mC,st=S.st,pin=S.pin,out=S.pout;
+for(let t=0;t<nL;t++){const li=cf?(t<Wd?H+t:t-Wd):t;if(m[li]===0)continue;if(S.wu>=lim||S.wu>=S.bg)return"budget";const cs=S.cells[li],inM=li<H?mC:mR,outM=li<H?mR:mC;
+for(let j=0;j<cs.length;j++){const idx=cs[j],s=g[idx];st[j]=s;pin[j]=s===U?inM[idx]:s===B?1:0}
+if(!lm(S,li,pin,out))return"contradiction";
+for(let j=0;j<cs.length;j++){const idx=cs[j];if(g[idx]!==U)continue;let post=out[j];post=post<1e-6?1e-6:post>1-1e-6?1-1e-6:post;let inc=pin[j];inc=inc<1e-6?1e-6:inc>1-1e-6?1-1e-6:inc;const num=post*(1-inc),den=num+(1-post)*inc,ext=den>0?num/den:.5;outM[idx]=damp*outM[idx]+(1-damp)*ext}}
+for(let i=0;i<S.N;i++){if(g[i]!==U)S.cand[i]=g[i];else{const a=mR[i],b=mC[i],num=a*b,den=num+(1-a)*(1-b);S.cand[i]=(den>0?num/den:.5)>=.5?B:W}}
+if(vf(S,S.cand)){S.sol=S.cand.slice();return"solved"}return"ok"}
+function freeze(S,rg,rm,th,cap){const g=rg.slice(),m=rm.slice(),rk=[];
+for(let i=0;i<S.N;i++){if(g[i]!==U)continue;const b=bel(S,i),cf2=Math.abs(b-.5);if(cf2>=th)rk.push([cf2,i,b>=.5?B:W])}
+if(!rk.length)return false;rk.sort((x,y)=>y[0]-x[0]||x[1]-y[1]);
+for(let i=0;i<rk.length;i++){const idx=rk[i][1],v=rk[i][2];if(g[idx]!==U)continue;const gb=g.slice(),mb=m.slice(),res=setC(S,idx,v,g,m);if(S.hit)return false;if(res<0){g.set(gb);m.set(mb);break}}
+const rem=unkN(S,m);recB(S,g,m);
+if(rem===0){if(vf(S,g)){S.sol=g.slice();return true}return false}
+if(rem<=cap){S.cf=0;S.rs=false;S.rl=450;if(dfs(S,g.slice(),m.slice(),0,0)&&S.sol)return true}
+return false}
+function decimate(S,rg,rm,cfg,lim){const g=rg.slice(),m=rm.slice();S.mR.fill(.5);S.mC.fill(.5);
+for(let step=0;step<15;step++){
+if(S.wu>=lim||S.wu>=S.bg)return false;
+let rem=unkN(S,m);
+if(rem===0){if(vf(S,g)){S.sol=g.slice();return true}return false}
+const iters=step===0?cfg[0]:cfg[1];let st="ok";
+for(let it=0;it<iters;it++){st=sweep(S,g,m,cfg[2],cfg[3]===1,lim);if(st!=="ok")break}
 if(st==="solved")return true;
 if(st==="contradiction"||st==="budget")return false;
-if(aI===0){
-if(this.tryFreeze(grid,f,0.4999,420))return true;
-if(this.budgetHit||this.workUsed>=aj)return false;
+if(step===0){if(freeze(S,g,m,.4999,420))return true;if(S.hit||S.wu>=lim)return false}
+rem=unkN(S,m);
+if(rem<=cfg[7]){S.cf=0;S.rs=false;S.rl=450;if(dfs(S,g.slice(),m.slice(),0,0)&&S.sol)return true;return false}
+const rk=[];let sharp=0;
+for(let i=0;i<S.N;i++){if(g[i]!==U)continue;const b=bel(S,i),cf2=Math.abs(b-.5);if(cf2>=.49)sharp++;rk.push([cf2,i,b>=.5?B:W])}
+if(step===0&&sharp*50<rk.length)return false;
+rk.sort((x,y)=>y[0]-x[0]||x[1]-y[1]);
+const target=Math.max(1,Math.min(cfg[4],Math.floor(rk.length*cfg[5])));let fixed=0;
+for(let i=0;i<rk.length&&fixed<target;i++){const cf2=rk[i][0],idx=rk[i][1],v=rk[i][2];if(g[idx]!==U)continue;if(fixed>0&&cf2<cfg[6])break;
+const gb=g.slice(),mb=m.slice(),res=setC(S,idx,v,g,m);if(S.hit)return false;
+if(res<0){g.set(gb);m.set(mb);const opp=v===B?W:B;if(setC(S,idx,opp,g,m)<0)return false;if(S.hit)return false}
+fixed++;recB(S,g,m);
+if(unkN(S,m)===0){if(vf(S,g)){S.sol=g.slice();return true}return false}}
 }
-aB=this.unknowns(f);
-if(aB<=am.endgameThresh){
-this.conflicts=0;
-this.restarted=false;
-this.restartLimit=450;
-if(this.dfs(grid.slice(),f.slice(),0,0)&&this.solved)return true;
-return false;
-}
-const $=[];
-let bu=0;
-for(let e=0;e<this.N;e++){
-if(grid[e]!==D)continue;
-const a3=this.belief(e);
-const conf=Math.abs(a3-0.5);
-if(conf>=0.49)bu++;
-$.push({idx:e,conf,val:a3>=0.5?B:W});
-}
-if(aI===0&&bu*50<$.length)return false;
-$.sort((V,aK)=>aK.conf-V.conf||V.idx-aK.idx);
-const bX=b2(1,b3(am.maxBatch,b1($.length*am.batchFrac)));
-let aV=0;
-for(let e=0;e<$.length&&aV<bX;e++){
-const{idx,val,conf}=$[e];
-if(grid[idx]!==D)continue;
-if(aV>0&&conf<am.minConf)break;
-const aW=grid.slice();
-const aZ=f.slice();
-const Y=this.setCell(idx,val,grid,f);
-if(this.budgetHit)return false;
-if(Y<0){
-grid.set(aW);
-f.set(aZ);
-const bS=val===B?W:B;
-if(this.setCell(idx,bS,grid,f)<0)return false;
-if(this.budgetHit)return false;
-}
-aV++;
-this.recordBest(grid,f);
-if(this.unknowns(f)===0){
-if(aJ(this.W,this.H,this.rowClues,this.colClues,grid)){
-this.solved=grid.slice();
-return true;
-}
-return false;
-}
-}
-}
-return false;
-}
-selectCandidates(grid,f,aR,Q,S){
-const H=this.H,W=this.W;
-const bh=this.weight,F=this.slack;
-const ar=this.candCell,aE=this.candScore;
-const bo=this.rowScore,a7=this.colScore;
-for(let g=0;g<H;g++){
-const ap=f[g];
-bo[g]=ap===0?0:((1200/(ap+2))|0)+((400/(F[g]+2))|0)+bh[g]*12;
-}
-for(let l=0;l<W;l++){
-const ap=f[H+l];
-a7[l]=ap===0?0:((1200/(ap+2))|0)+((400/(F[H+l]+2))|0)+bh[H+l]*12;
-}
-const bL=Q>=2&&S<=2;
-let count=0;
-for(let g=0;g<H;g++){
-if(f[g]===0)continue;
-const Z=g*W;
-for(let l=0;l<W;l++){
-const idx=Z+l;
-if(grid[idx]!==D)continue;
-let aa=bo[g]+a7[l];
-if(g===0||g===H-1)aa+=40;
-else{
-if(grid[idx-W]!==D)aa+=grid[idx-W]===B?90:45;
-if(grid[idx+W]!==D)aa+=grid[idx+W]===B?90:45;
-}
-if(l===0||l===W-1)aa+=40;
-else{
-if(grid[idx-1]!==D)aa+=grid[idx-1]===B?90:45;
-if(grid[idx+1]!==D)aa+=grid[idx+1]===B?90:45;
-}
-if(bL)aa+=bR(Q*29+S,idx)&127;
-ar[count]=idx;
-aE[count]=aa;
-count++;
-}
-}
-const m=count<aR?count:aR;
-for(let e=0;e<m;e++){
-let best=e,aN=aE[e],aw=ar[e];
-for(let J=e+1;J<count;J++){
-const aa=aE[J];
-if(aa>aN||(aa===aN&&ar[J]<aw)){
-best=J;aN=aa;aw=ar[J];
-}
-}
-if(best!==e){
-ar[best]=ar[e];aE[best]=aE[e];
-ar[e]=aw;aE[e]=aN;
-}
-}
-return m;
-}
-probe(grid,f,S,Q){
-const N=this.N,H=this.H,Wd=this.W,G=this.nLines;
-const aR=S===0?28:S<=3?14:S<=8?8:5;
-const bQ=S===0?12:3;
-const gB=this.gB,gW=this.gW,mB=this.mB,mW=this.mW;
-for(let bm=0;bm<bQ;bm++){
-if(this.workUsed>=this.workBudget){this.budgetHit=true;return{status:"budget"}}
-if(this.unknowns(f)===0)return{status:"solved"};
-const m=this.selectCandidates(grid,f,aR,Q,S);
-if(m===0)return{status:"solved"};
-let aw=this.candCell[0];
-let a4=-1,aM=B,a5=W;
-let g1=null,m1=null,g2=null,m2=null;
-let aQ=false;
-for(let e=0;e<m;e++){
-if(this.workUsed>=this.workBudget){this.budgetHit=true;return{status:"budget"}}
-const cell=this.candCell[e];
-if(grid[cell]!==D)continue;
-gB.set(grid);mB.set(f);
-const gainB=this.setCell(cell,B,gB,mB);
-if(this.budgetHit)return{status:"budget"};
-if(gainB<0){
-if(this.setCell(cell,W,grid,f)<0)return{status:"contradiction"};
-aQ=true;
-if(this.unknowns(f)===0)return{status:"solved"};
-continue;
-}
-if(this.unknowns(mB)===0){grid.set(gB);f.set(mB);return{status:"solved"}}
-gW.set(grid);mW.set(f);
-const az=this.setCell(cell,W,gW,mW);
-if(this.budgetHit)return{status:"budget"};
-if(az<0){
-grid.set(gB);f.set(mB);
-aQ=true;
-continue;
-}
-if(this.unknowns(mW)===0){grid.set(gW);f.set(mW);return{status:"solved"}}
-let bf=0;
-for(let idx=0;idx<N;idx++){
-if(grid[idx]===D){
-const a_=gB[idx]===gW[idx]?gB[idx]:D;
-if(a_!==D){
-grid[idx]=a_;
-const g=(idx/Wd)|0,l=idx-g*Wd;
-f[g]--;f[H+l]--;
-if(a_===B){f[G+g]++;f[G+H+l]++}
-this.enqueue(g);
-this.enqueue(H+l);
-bf++;
-}
-}
-}
-if(bf>0){
-if(this.propagate(grid,f)<0)return{status:"contradiction"};
-aQ=true;
-if(this.unknowns(f)===0)return{status:"solved"};
-continue;
-}
-const bi=gainB<az?gainB:az;
-const bP=gainB>az?gainB:az;
-const bt=(bi+1)*(bP+2)+bi*4;
-if(bt>a4){
-a4=bt;
-aw=cell;
-const bV=gainB>=az;
-const bH=S===0&&(Q&1)===1;
-aM=bV!==bH?B:W;
-a5=aM===B?W:B;
-if(!g1){
-g1=new b$(N);m1=new b_(G*2);
-g2=new b$(N);m2=new b_(G*2);
-}
-if(aM===B){
-g1.set(gB);m1.set(mB);g2.set(gW);m2.set(mW);
-}else{
-g1.set(gW);m1.set(mW);g2.set(gB);m2.set(mB);
-}
-}
-}
-if(!aQ){
-return{status:"branch",cell:aw,first:aM,second:a5,g1,m1,g2,m2};
-}
-}
-const m=this.selectCandidates(grid,f,1,Q,S);
-if(m===0)return{status:"solved"};
-const cell=this.candCell[0];
-const first=(Q&1)===0?B:W;
-return{status:"branch",cell,first,second:first===B?W:B};
-}
-dfs(grid,f,S,Q){
-if(this.budgetHit||this.workUsed>=this.workBudget){this.budgetHit=true;return false}
-if(this.conflicts>=this.restartLimit){this.restarted=true;return false}
-if(this.unknowns(f)===0){this.solved=grid.slice();return true}
-this.recordBest(grid,f);
-const _=this.probe(grid,f,S,Q);
-if(_.status==="solved"){this.solved=grid.slice();return true}
-if(_.status==="contradiction"){this.conflicts++;return false}
-if(_.status==="budget")return false;
-if(_.g1){
-if(this.dfs(_.g1,_.m1,S+1,Q))return true;
-if(this.budgetHit||this.restarted)return false;
-return this.dfs(_.g2,_.m2,S+1,Q);
-}
-const g1=grid.slice();
-const m1=f.slice();
-if(this.setCell(_.cell,_.first,g1,m1)>=0){
-if(this.unknowns(m1)===0){this.solved=g1;return true}
-if(this.dfs(g1,m1,S+1,Q))return true;
-if(this.budgetHit||this.restarted)return false;
-}else{
-this.conflicts++;
-if(this.conflicts>=this.restartLimit){this.restarted=true;return false}
-}
-if(this.setCell(_.cell,_.second,grid,f)>=0){
-if(this.unknowns(f)===0){this.solved=grid.slice();return true}
-return this.dfs(grid,f,S+1,Q);
-}
-this.conflicts++;
-return false;
-}
-phase1(){
-const grid=new b$(this.N);
-grid.fill(D);
-const f=new b_(this.nLines*2);
-for(let g=0;g<this.H;g++)f[g]=this.W;
-for(let l=0;l<this.W;l++)f[this.H+l]=this.H;
-for(let e=0;e<this.nLines;e++)this.enqueue(e);
-if(this.propagate(grid,f)<0){
-this.phase1Grid=grid;
-this.phase1Meta=f;
-return-1;
-}
-this.recordBest(grid,f);
-this.phase1Grid=grid;
-this.phase1Meta=f;
-return this.unknowns(f);
-}
-solve(){
-const grid=this.phase1Grid;
-const f=this.phase1Meta;
-const initUnk=this.unknowns(f);
-if(initUnk===0)return{solved:true,grid,workUsed:this.workUsed};
-const aC=grid.slice();
-const aD=f.slice();
-if(initUnk>120){
-const aj=b1(this.workBudget*0.65);
-const bs=[
-{initIters:55,stepIters:12,damp:0.50,colFirst:false,maxBatch:24,batchFrac:0.04,minConf:0.48,endgameThresh:360},
-{initIters:75,stepIters:16,damp:0.65,colFirst:true,maxBatch:10,batchFrac:0.02,minConf:0.495,endgameThresh:380},
-{initIters:65,stepIters:14,damp:0.40,colFirst:true,maxBatch:6,batchFrac:0.015,minConf:0.495,endgameThresh:400},
-{initIters:90,stepIters:18,damp:0.72,colFirst:false,maxBatch:4,batchFrac:0.01,minConf:0.498,endgameThresh:420},
-];
-for(let h=0;h<bs.length;h++){
-if(this.workUsed>=aj||this.workUsed>=this.workBudget)break;
-this.budgetHit=false;
-if(this.tryDecimate(aC,aD,bs[h],aj)&&this.solved){
-return{solved:true,grid:this.solved,workUsed:this.workUsed};
-}
-}
-this.budgetHit=false;
-}
-const bN=(e)=>{
-let size=1,seq=0;
-while(size<e+1){seq++;size=2*size+1}
-while(size-1!==e){size=(size-1)>>1;seq--;e%=size}
-return 1<<seq;
-};
-let Q=0;
-while(!this.budgetHit&&this.workUsed<this.workBudget){
-this.conflicts=0;
-this.restarted=false;
-this.restartLimit=28*bN(Q+1);
-const bE=aC.slice();
-const bF=aD.slice();
-if(this.dfs(bE,bF,0,Q)&&this.solved){
-return{solved:true,grid:this.solved,workUsed:this.workUsed};
-}
-if(!this.restarted&&!this.budgetHit)break;
-Q++;
-}
-return{solved:false,grid:this.best,workUsed:this.workUsed};
-}
-}
-function bc(Wd,ah,grid){
-const ao=new Array(ah);
-for(let g=0;g<ah;g++){
-let bn="";
-const Z=g*Wd;
-for(let l=0;l<Wd;l++)bn+=grid[Z+l]===B?"#":".";
-ao[g]=bn;
-}
-return ao.join("\n")+"\n";
-}
-function bO(){
-const aX=process.env.MAKEFUN_INPUT_DIR||"/input";
-const aT=process.env.MAKEFUN_OUTPUT_DIR||"/output";
-const bJ=readdirSync(aX,{withFileTypes:true})
-.filter((aP)=>aP.isDirectory()&&existsSync(join(aX,aP.name,"puzzle.txt")))
-.map((aP)=>aP.name)
-.sort((E,n)=>(E<n?-1:E>n?1:0));
-const aF=bJ.map((id)=>{
-const puzzle=bT(readFileSync(join(aX,id,"puzzle.txt"),"utf8"));
-return{id,puzzle,area:puzzle.W*puzzle.H};
-});
-const bD=aF.slice().sort((E,n)=>E.area-n.area||(E.id<n.id?-1:1));
-const a6=new Set(bD.slice(-4).map((V)=>V.id));
-const bA=5000000;
-let by=0;
-for(const o of aF){
-const h=new bB(o.puzzle,bA);
-const aq=h.phase1();
-o.solver=h;
-o.initUnk=aq<0?h.N:aq;
-o.phase1Contradiction=aq<0;
-by+=h.workUsed;
-}
-let bl=b2(0,a1-by);
-let aU=b3(bl,b1(a1*0.70));
-let a$=bl-aU;
-const bW=aF.filter((o)=>!a6.has(o.id));
-const bC=aF.filter((o)=>a6.has(o.id));
-const bw=(bI,bU)=>{
-const open=bI
-.filter((o)=>o.initUnk>0&&!o.phase1Contradiction)
-.sort((E,n)=>E.initUnk-n.initUnk||(E.id<n.id?-1:1));
-let poolRem=bU;
-let wRem=0;
-for(const o of open)wRem+=o.initUnk;
-for(let e=0;e<open.length;e++){
-const o=open[e];
-const share=e===open.length-1
-?poolRem
-:b2(1000000,b1((poolRem*o.initUnk)/wRem));
-o.share=b3(poolRem,share);
-const h=o.solver;
-h.workBudget=h.workUsed+o.share;
-h.budgetHit=false;
-const before=h.workUsed;
-const Y=h.solve();
-poolRem=b2(0,poolRem-(h.workUsed-before));
-wRem-=o.initUnk;
-const grid=Y.solved&&aJ(o.puzzle.W,o.puzzle.H,o.puzzle.rowClues,o.puzzle.colClues,Y.grid)
-?Y.grid
-:h.best;
-mkdirSync(join(aT,o.id),{recursive:true});
-writeFileSync(join(aT,o.id,"solution.txt"),bc(o.puzzle.W,o.puzzle.H,grid),"utf8");
-}
-return poolRem;
-};
-a$=bw(bW,a$);
-aU=bw(bC,aU+a$);
-for(const o of aF){
-if(o.initUnk>0&&!o.phase1Contradiction)continue;
-const grid=o.initUnk===0?o.solver.phase1Grid:o.solver.best;
-mkdirSync(join(aT,o.id),{recursive:true});
-writeFileSync(join(aT,o.id,"solution.txt"),bc(o.puzzle.W,o.puzzle.H,grid),"utf8");
-}
-}
-bO();
+return false}
+function selC(S,g,m,maxC,rid,depth){const H=S.H,Wd=S.W,lw=S.wt,slk=S.slack,cells=S.cc,scores=S.cs2,rs=S.rsc,cs3=S.csc;
+for(let r=0;r<H;r++){const u=m[r];rs[r]=u===0?0:((1200/(u+2))|0)+((400/(slk[r]+2))|0)+lw[r]*12}
+for(let c=0;c<Wd;c++){const u=m[H+c];cs3[c]=u===0?0:((1200/(u+2))|0)+((400/(slk[H+c]+2))|0)+lw[H+c]*12}
+const jit=rid>=2&&depth<=2;let cnt=0;
+for(let r=0;r<H;r++){if(m[r]===0)continue;const base=r*Wd;
+for(let c=0;c<Wd;c++){const idx=base+c;if(g[idx]!==U)continue;let sc=rs[r]+cs3[c];
+if(r===0||r===H-1)sc+=40;else{if(g[idx-Wd]!==U)sc+=g[idx-Wd]===B?90:45;if(g[idx+Wd]!==U)sc+=g[idx+Wd]===B?90:45}
+if(c===0||c===Wd-1)sc+=40;else{if(g[idx-1]!==U)sc+=g[idx-1]===B?90:45;if(g[idx+1]!==U)sc+=g[idx+1]===B?90:45}
+if(jit)sc+=mix(rid*29+depth,idx)&127;
+cells[cnt]=idx;scores[cnt]=sc;cnt++}}
+const k=cnt<maxC?cnt:maxC;
+for(let i=0;i<k;i++){let bi=i,bs=scores[i],bc=cells[i];for(let j=i+1;j<cnt;j++){const sc=scores[j];if(sc>bs||(sc===bs&&cells[j]<bc)){bi=j;bs=sc;bc=cells[j]}}if(bi!==i){cells[bi]=cells[i];scores[bi]=scores[i];cells[i]=bc;scores[i]=bs}}
+return k}
+function probe(S,g,m,depth,rid){const N=S.N,maxC=depth===0?28:depth<=3?14:depth<=8?8:5,maxR=depth===0?12:3,gB=S.gB,gW=S.gW,mB=S.mB,mW=S.mW;
+for(let round=0;round<maxR;round++){
+if(S.wu>=S.bg){S.hit=true;return{st:"budget"}}
+if(unkN(S,m)===0)return{st:"solved"};
+const k=selC(S,g,m,maxC,rid,depth);if(k===0)return{st:"solved"};
+let bCell=S.cc[0],bScore=-1,bF=B,bS=W,g1=null,m1=null,g2=null,m2=null,forced=false;
+for(let i=0;i<k;i++){
+if(S.wu>=S.bg){S.hit=true;return{st:"budget"}}
+const cell=S.cc[i];if(g[cell]!==U)continue;
+gB.set(g);mB.set(m);const gainB=setC(S,cell,B,gB,mB);if(S.hit)return{st:"budget"};
+if(gainB<0){if(setC(S,cell,W,g,m)<0)return{st:"contradiction"};forced=true;if(unkN(S,m)===0)return{st:"solved"};continue}
+if(unkN(S,mB)===0){g.set(gB);m.set(mB);return{st:"solved"}}
+gW.set(g);mW.set(m);const gainW=setC(S,cell,W,gW,mW);if(S.hit)return{st:"budget"};
+if(gainW<0){g.set(gB);m.set(mB);forced=true;continue}
+if(unkN(S,mW)===0){g.set(gW);m.set(mW);return{st:"solved"}}
+let inter=0;
+for(let idx=0;idx<N;idx++){if(g[idx]===U){const mg2=gB[idx]===gW[idx]?gB[idx]:U;if(mg2!==U){g[idx]=mg2;const r=S.cR[idx],c=S.cC[idx];m[r]--;m[S.H+c]--;if(mg2===B){m[S.nL+r]++;m[S.nL+S.H+c]++}enq(S,r);enq(S,S.H+c);inter++}}}
+if(inter>0){if(prop(S,g,m)<0)return{st:"contradiction"};forced=true;if(unkN(S,m)===0)return{st:"solved"};continue}
+const mn=gainB<gainW?gainB:gainW,mx=gainB>gainW?gainB:gainW,score=(mn+1)*(mx+2)+mn*4;
+if(score>bScore){bScore=score;bCell=cell;const preferB=gainB>=gainW,flip=depth===0&&(rid&1)===1;bF=preferB!==flip?B:W;bS=bF===B?W:B;
+if(!g1){g1=new UA(N);m1=new IA(S.nL*2);g2=new UA(N);m2=new IA(S.nL*2)}
+if(bF===B){g1.set(gB);m1.set(mB);g2.set(gW);m2.set(mW)}else{g1.set(gW);m1.set(mW);g2.set(gB);m2.set(mB)}}}
+if(!forced)return{st:"branch",cell:bCell,first:bF,second:bS,g1,m1,g2,m2}}
+const k=selC(S,g,m,1,rid,depth);if(k===0)return{st:"solved"};
+const cell=S.cc[0],first=(rid&1)===0?B:W;return{st:"branch",cell,first,second:first===B?W:B}}
+function dfs(S,g,m,depth,rid){
+if(S.hit||S.wu>=S.bg){S.hit=true;return false}
+if(S.cf>=S.rl){S.rs=true;return false}
+if(unkN(S,m)===0){S.sol=g.slice();return true}
+recB(S,g,m);
+const dec=probe(S,g,m,depth,rid);
+if(dec.st==="solved"){S.sol=g.slice();return true}
+if(dec.st==="contradiction"){S.cf++;return false}
+if(dec.st==="budget")return false;
+if(dec.g1){if(dfs(S,dec.g1,dec.m1,depth+1,rid))return true;if(S.hit||S.rs)return false;return dfs(S,dec.g2,dec.m2,depth+1,rid)}
+const g1=g.slice(),m1=m.slice();
+if(setC(S,dec.cell,dec.first,g1,m1)>=0){
+if(unkN(S,m1)===0){S.sol=g1;return true}
+if(dfs(S,g1,m1,depth+1,rid))return true;
+if(S.hit||S.rs)return false}
+else{S.cf++;if(S.cf>=S.rl){S.rs=true;return false}}
+if(setC(S,dec.cell,dec.second,g,m)>=0){
+if(unkN(S,m)===0){S.sol=g.slice();return true}
+return dfs(S,g,m,depth+1,rid)}
+S.cf++;return false}
+function ph1(S){const g=new UA(S.N),m=new IA(S.nL*2);
+for(let r=0;r<S.H;r++)m[r]=S.W;
+for(let c=0;c<S.W;c++)m[S.H+c]=S.H;
+for(let i=0;i<S.nL;i++)enq(S,i);
+if(prop(S,g,m)<0){S.pg=g;S.pm=m;return -1}
+recB(S,g,m);S.pg=g;S.pm=m;return unkN(S,m)}
+const SCH=[[55,12,.5,0,24,.04,.48,360],[75,16,.65,1,10,.02,.495,380],[65,14,.4,1,6,.015,.495,400],[90,18,.72,0,4,.01,.498,420]];
+const luby=i=>{let s=1,q=0;while(s<i+1){q++;s=2*s+1}while(s-1!==i){s=(s-1)>>1;q--;i%=s}return 1<<q};
+function solve(S){const iu=unkN(S,S.pm);if(iu===0)return true;const rg=S.pg.slice(),rm=S.pm.slice();
+if(iu>120){const lim=Math.floor(S.bg*.65);
+for(let s=0;s<4;s++){if(S.wu>=lim||S.wu>=S.bg)break;S.hit=false;if(decimate(S,rg,rm,SCH[s],lim)&&S.sol)return true}
+S.hit=false}
+let rid=0;
+while(!S.hit&&S.wu<S.bg){S.cf=0;S.rs=false;S.rl=28*luby(rid+1);if(dfs(S,rg.slice(),rm.slice(),0,rid)&&S.sol)return true;if(!S.rs&&!S.hit)break;rid++}
+return false}
+const fmt=(S,g)=>{let o="";for(let r=0;r<S.H;r++){const base=r*S.W;for(let c=0;c<S.W;c++)o+=g[base+c]===B?"#":".";o+="\n"}return o};
+function main(){const iDir=process.env.MAKEFUN_INPUT_DIR||"/input",oDir=process.env.MAKEFUN_OUTPUT_DIR||"/output";
+const ids=rd(iDir,{withFileTypes:true}).filter(d=>d.isDirectory()&&ex(iDir+"/"+d.name+"/puzzle.txt")).map(d=>d.name).sort();
+const items=ids.map(id=>{const P=pp(rf(iDir+"/"+id+"/puzzle.txt","utf8"));return{id,P,area:P.W*P.H,s:null,unk:0,contra:false}});
+let used=0;
+for(const it of items){const s=mkS(it.P,5000000);const u=ph1(s);it.s=s;it.unk=u<0?s.N:u;it.contra=u<0;used+=s.wu}
+const rem=Math.max(0,TOT-used);
+const byBig=items.slice().sort((a,b)=>b.unk-a.unk||b.area-a.area||(a.id<b.id?-1:1));
+const bigSet=new Set(byBig.slice(0,4).map(x=>x.id));
+const grp=(group,pool)=>{const open=group.filter(it=>it.unk>0&&!it.contra).sort((a,b)=>a.unk-b.unk||(a.id<b.id?-1:1));
+let pr=pool,wR=0;for(const it of open)wR+=it.unk*it.unk;
+for(let i=0;i<open.length;i++){const it=open[i];const share=i===open.length-1?pr:Math.max(1000000,Math.floor(pr*it.unk*it.unk/wR));const s=it.s;s.bg=s.wu+Math.min(pr,share);s.hit=false;const before=s.wu;const ok=solve(s);pr=Math.max(0,pr-(s.wu-before));wR-=it.unk*it.unk;const grid=ok&&vf(s,s.sol)?s.sol:s.best;mk(oDir+"/"+it.id,{recursive:true});wf(oDir+"/"+it.id+"/solution.txt",fmt(s,grid),"utf8")}
+return pr};
+const left=grp(items.filter(it=>!bigSet.has(it.id)),Math.floor(rem*.3));
+grp(items.filter(it=>bigSet.has(it.id)),rem-left);
+for(const it of items){if(it.unk>0&&!it.contra)continue;const grid=it.unk===0?it.s.pg:it.s.best;mk(oDir+"/"+it.id,{recursive:true});wf(oDir+"/"+it.id+"/solution.txt",fmt(it.s,grid),"utf8")}}
+main();
